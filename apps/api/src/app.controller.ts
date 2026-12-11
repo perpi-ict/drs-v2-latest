@@ -15,6 +15,7 @@ import {
   BadRequestException,
   ForbiddenException,
   ServiceUnavailableException,
+  StreamableFile,
   NotFoundException,
   Inject,
 } from '@nestjs/common';
@@ -26,9 +27,12 @@ import QRCode from 'qrcode';
 import { AuthGuard, AdminGuard, AuthRequest, Identity } from './identity/identity';
 import { Users } from './identity/users';
 import { Documents } from './documents/documents';
+import { Attachments } from './documents/attachments';
 import { Reporting } from './reporting/reporting';
+import { Adoption } from './reporting/adoption';
 import { Metrics } from './reporting/metrics';
 import { Files } from './signing/files';
+import { fileLimits, UploadCapacity } from './signing/upload-capacity';
 import { Documenso } from './signing/documenso';
 import { config } from './config';
 import { isTrustedOrigin } from './identity/origin';
@@ -91,11 +95,21 @@ export class IdentityController {
 export class DocumentsController {
   constructor(
     @Inject(Documents) private readonly documents: Documents,
+    @Inject(Attachments) private readonly attachments: Attachments,
+    @Inject(Reporting) private readonly reporting: Reporting,
+    @Inject(Adoption) private readonly adoption: Adoption,
     @Inject(Files) private readonly files: Files,
     @Inject(Documenso) private readonly signing: Documenso,
   ) {}
   @Get('lookups') lookups(@Req() req: AuthRequest) {
     return this.documents.lookups(req.user);
+  }
+  @Get('my-activity') async activity(@Req() req: AuthRequest) {
+    const [progress, adoption] = await Promise.all([
+      this.reporting.personal(req.user),
+      this.adoption.personal(req.user),
+    ]);
+    return { ...progress, adoption };
   }
   @Get('documents') list(@Req() req: AuthRequest, @Query() query: Record<string, string>) {
     return this.documents.list(req.user, query);
@@ -160,9 +174,7 @@ export class DocumentsController {
     response.type('png').send(png);
   }
   @Post('documents/:routing/files')
-  @UseInterceptors(
-    FileInterceptor('file', { limits: { fileSize: 20 * 1024 * 1024, files: 1, fields: 1 } }),
-  )
+  @UseInterceptors(UploadCapacity, FileInterceptor('file', { limits: fileLimits }))
   upload(
     @Req() req: AuthRequest,
     @Param('routing') routing: string,
@@ -171,6 +183,34 @@ export class DocumentsController {
   ) {
     if (!/^\d+$/.test(revision || '')) throw new BadRequestException('A revision is required.');
     return this.files.upload(req.user, routing, file, Number(revision));
+  }
+  @Get('documents/:routing/attachments')
+  listAttachments(@Req() req: AuthRequest, @Param('routing') routing: string) {
+    return this.attachments.list(req.user, routing);
+  }
+  @Post('documents/:routing/attachments')
+  @UseInterceptors(UploadCapacity, FileInterceptor('file', { limits: fileLimits }))
+  uploadAttachment(
+    @Req() req: AuthRequest,
+    @Param('routing') routing: string,
+    @UploadedFile() file: Express.Multer.File,
+  ) {
+    return this.attachments.upload(req.user, routing, file);
+  }
+  @Get('documents/:routing/attachments/:id')
+  async downloadAttachment(
+    @Req() req: AuthRequest,
+    @Param('routing') routing: string,
+    @Param('id') id: string,
+  ) {
+    if (!z.uuid().safeParse(id).success) throw new NotFoundException('Attachment not found.');
+    const file = await this.attachments.download(req.user, routing, id);
+    const filename = encodeURIComponent(file.filename).replaceAll("'", '%27');
+    return new StreamableFile(file.stream, {
+      type: file.mime,
+      length: Number(file.byte_size),
+      disposition: `attachment; filename="attachment"; filename*=UTF-8''${filename}`,
+    });
   }
   @Post('documents/:routing/freeze') freeze(
     @Req() req: AuthRequest,
@@ -214,11 +254,15 @@ export class AdministrationController {
   constructor(
     @Inject(Users) private readonly users: Users,
     @Inject(Reporting) private readonly reporting: Reporting,
+    @Inject(Adoption) private readonly adoption: Adoption,
     @Inject(Documents) private readonly documents: Documents,
     @Inject(Metrics) private readonly metrics: Metrics,
   ) {}
   @Get('metrics') metricsReport() {
     return this.metrics.get();
+  }
+  @Get('adoption') adoptionReport(@Query('month') month?: string) {
+    return this.adoption.report(month);
   }
   @Get('users') list() {
     return this.users.list();

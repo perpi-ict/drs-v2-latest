@@ -52,6 +52,7 @@ test('login, navigation and real document workflow remain usable without extra i
   await expect(page.getByText('Updated showcase purpose', { exact: true }).first()).toBeVisible();
   await page.getByRole('button', { name: 'Update status', exact: true }).click();
   await statusDialog.getByLabel('Status', { exact: true }).selectOption('Completed');
+  await statusDialog.getByLabel('Paper use').selectOption('paperless');
   await statusDialog.getByRole('button', { name: 'Update status', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('Status updated.');
   await page.getByRole('link', { name: 'Archive', exact: true }).first().click();

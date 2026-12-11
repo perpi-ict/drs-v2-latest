@@ -7,18 +7,18 @@ import {
 } from '@nestjs/common';
 import { PDFDocument } from 'pdf-lib';
 import type { User } from '@perpi/contracts';
+import { MAX_UPLOAD_BYTES } from './upload-capacity';
 import { Documents } from '../documents/documents';
 import { Audit } from '../audit/audit';
 import { PrivateStorage, sha256 } from './storage';
-import { config } from '../config';
 import { parseStatus } from '../documents/domain';
 export async function validatePdf(bytes: Buffer) {
   if (
     !bytes.length ||
-    bytes.length > config.maxUploadBytes ||
+    bytes.length > MAX_UPLOAD_BYTES ||
     !bytes.subarray(0, 8).toString('ascii').startsWith('%PDF-')
   )
-    throw new BadRequestException('Select a PDF smaller than 20 MB.');
+    throw new BadRequestException('Select a valid PDF of 15 MB or less.');
   try {
     const pdf = await PDFDocument.load(bytes, { ignoreEncryption: false, updateMetadata: false });
     if (pdf.getPageCount() < 1) throw new Error();

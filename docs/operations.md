@@ -4,6 +4,14 @@
 
 Open `http://localhost:5173`. Keep the isolated database (`npm run local:database`) and the app (`npm run dev`) running. Database records and files persist across process restarts. Showcase credentials live in `.data/demo-accounts.json`. The original database is on port 3306; the isolated copy is on 33307.
 
+Before upgrading an existing instance, apply `npm run platform:migrate` against the isolated target with the maintenance account. This upgrade adds attachment metadata to the platform schema. Back up the platform schema and the private storage volume together. The app accepts up to 15 MB per file and handles three uploads at a time per instance. The browser sends attachment batches one file at a time. Keep the upstream request body limit above 15 MB to allow multipart headers.
+
+## Digital adoption tracker
+
+Superadmins open **Reports → Digital adoption** and select a Manila calendar month. Department counts attribute sends to the sending office and actions and completions to the acting office. Staff participation counts currently enabled accounts who sent a document or recorded a status, edit, or feedback in the selected month. Staff see their own current-month figures in **My Activity**.
+
+Digital coverage counts documents sent in the selected month with a PDF, attachment, or HTTP/HTTPS link currently on the record. At completion, the acting employee records whether paper was used during the routing. The tracker uses the latest completion per document within the selected month. Paperless share divides fully digital completions by completions with known paper use. A separate coverage count shows how many completions have a known outcome. Historic completions without a declaration are unknown. The platform migration adds the new declaration table and leaves original routing data intact.
+
 The installed XAMPP engine is MariaDB 10.4. The AWS target is supported MariaDB 10.11. A cloud restoration must pass reconciliation before enabling the service. The Docker Compose configuration provides 10.11 for local compatibility testing when Docker is available; its data volume is separate from the Windows fallback instance.
 
 ## AWS rollout

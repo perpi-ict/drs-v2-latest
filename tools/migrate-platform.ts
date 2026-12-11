@@ -46,6 +46,11 @@ async function main() {
           `GRANT SELECT, INSERT, UPDATE ON ${identifier(platformName)}.${identifier(table)} TO ?@?`,
           [user, host],
         );
+      for (const table of ['document_attachments', 'document_completion_handling'])
+        await connection.query(
+          `GRANT SELECT, INSERT ON ${identifier(platformName)}.${identifier(table)} TO ?@?`,
+          [user, host],
+        );
     }
     console.log(
       'Platform migration applied. Legacy schema unchanged; restricted runtime grants provisioned.',

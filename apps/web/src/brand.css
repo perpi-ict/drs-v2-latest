@@ -475,7 +475,7 @@ th {
 }
 .report-views {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 8px;
   margin-bottom: 20px;
 }
@@ -502,6 +502,21 @@ th {
 .report-pager {
   flex-wrap: wrap;
   font-variant-numeric: tabular-nums;
+}
+.adoption-toolbar {
+  align-items: end;
+  flex-wrap: wrap;
+}
+.adoption-summary {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.adoption-definition {
+  margin: -8px 0 18px;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+[aria-label='My digital adoption this month'] dd {
+  display: block;
 }
 .report-pager .button {
   min-width: 44px;
@@ -540,6 +555,37 @@ th {
   display: block;
   background: var(--brand-green);
   height: 100%;
+}
+.activity-feedback {
+  margin: 0;
+  padding: 0 22px;
+  list-style: none;
+}
+.activity-feedback li {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--border);
+}
+.activity-feedback li:last-child {
+  border-bottom: 0;
+}
+.activity-feedback p {
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+.attachment-queue {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.attachment-queue li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.file-item a {
+  overflow-wrap: anywhere;
 }
 .report-breakdown + .report-breakdown .breakdown-track > span {
   background: #b9520f;
@@ -1026,6 +1072,12 @@ dialog {
 }
 @media (max-width: 520px) {
   .report-views {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .report-views a:last-child {
+    grid-column: 1 / -1;
+  }
+  .adoption-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .workspace:has(.document-quick-actions) .heading-actions .button {

@@ -11,6 +11,7 @@ import { PrintSlip } from './documents/print';
 import { VerifyDocument } from './documents/verify';
 import { ReportsPage } from './reporting/reports';
 import { MetricsPage } from './reporting/metrics';
+import { MyActivity } from './reporting/my-activity';
 import { ManageUsers } from './identity/users';
 import { LoadingStatus, Skeleton } from './components/skeleton';
 import { BrandLockup } from './components/brand-lockup';
@@ -84,6 +85,7 @@ function App() {
             <Route index element={<DocumentListPage />} />
             <Route path="send" element={<SendDocument />} />
             <Route path="archive" element={<DocumentListPage archive />} />
+            <Route path="my-activity" element={<MyActivity />} />
             <Route path="documents/:routing" element={<DocumentDetails />} />
             <Route
               path="metrics"

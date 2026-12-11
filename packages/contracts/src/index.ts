@@ -1,4 +1,47 @@
 export type Role = 'superadmin' | 'document_controller' | 'user';
+export type HandlingMode = 'paperless' | 'paper_used' | 'unknown';
+export interface AdoptionCounts {
+  sent: number;
+  digital: number;
+  actions: number;
+  completed: number;
+  paperless: number;
+  paperUsed: number;
+}
+export interface OfficeAdoption extends AdoptionCounts {
+  office: string;
+  activeStaff: number;
+  eligibleStaff: number;
+}
+export interface UserAdoption extends AdoptionCounts {
+  id: number;
+  name: string;
+  office: string;
+}
+export interface AdoptionReport {
+  month: string;
+  total: OfficeAdoption;
+  offices: OfficeAdoption[];
+  users: UserAdoption[];
+}
+
+export interface Attachment {
+  id: string;
+  filename: string;
+  bytes: number;
+  uploadedAt: string;
+}
+export interface PersonalActivity {
+  sent: number;
+  open: number;
+  completed: number;
+  archived: number;
+  feedbackCount: number;
+  statuses: { status: string; count: number }[];
+  recent: { routingNumber: string; status: string; statusLabel: string; createdAt: string }[];
+  feedback: { id: string; routingNumber: string; author: string; comments: string; date: string }[];
+  adoption?: { month: string; counts: AdoptionCounts };
+}
 export interface User {
   id: number;
   username: string;
@@ -58,6 +101,7 @@ export interface HistoryEntry {
   details: string | null;
   changeType: string | null;
   changeDate: string;
+  handling?: HandlingMode | null;
 }
 export interface FileVersion {
   id: number;

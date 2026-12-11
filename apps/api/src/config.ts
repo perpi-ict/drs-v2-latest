@@ -27,7 +27,6 @@ export const config = {
   storageDriver: process.env.STORAGE_DRIVER || 'local',
   bucket: process.env.S3_BUCKET || '',
   region: process.env.AWS_REGION || 'ap-southeast-1',
-  maxUploadBytes: 20 * 1024 * 1024,
   documenso: {
     apiUrl: process.env.DOCUMENSO_API_URL || '',
     apiToken: process.env.DOCUMENSO_API_TOKEN || '',

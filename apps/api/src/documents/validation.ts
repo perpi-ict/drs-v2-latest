@@ -43,8 +43,13 @@ export const actionInput = z
     office: text(255).default(''),
     actingOffice: text(255),
     comments: text(16000).default(''),
+    handling: z.enum(['paperless', 'paper_used', 'unknown']).optional(),
   })
-  .strict();
+  .strict()
+  .refine((value) => !value.handling || value.status === 'Completed', {
+    message: 'Handling is recorded when completing a document.',
+    path: ['handling'],
+  });
 export const feedbackInput = z
   .object({
     revision: z.number().int().nonnegative(),

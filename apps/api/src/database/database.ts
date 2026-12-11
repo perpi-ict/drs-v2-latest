@@ -28,7 +28,7 @@ export class Database implements OnModuleDestroy {
   async initialize() {
     await this.source.initialize();
     const [version] = await this.query(
-      `SELECT revision FROM ${platformTable('schema_version')} WHERE revision = 2`,
+      `SELECT revision FROM ${platformTable('schema_version')} WHERE revision = 4`,
     );
     if (!version) throw new Error('Apply the platform migration before starting PERPI DRS.');
   }

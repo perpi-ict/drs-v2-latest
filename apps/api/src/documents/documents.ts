@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { randomInt, createHash } from 'node:crypto';
 import { QueryRunner } from 'typeorm';
-import type { User, DocumentInput } from '@perpi/contracts';
+import type { User, DocumentInput, HandlingMode } from '@perpi/contracts';
 import { Database, platformTable } from '../database/database';
 import { Audit } from '../audit/audit';
 import {
@@ -108,7 +108,8 @@ export class Documents {
     );
     if (!row || row.deleted_at) throw new NotFoundException('Document not found.');
     const history = await execute(
-      'SELECT * FROM document_changes WHERE routing_number=? ORDER BY change_date DESC,id DESC',
+      `SELECT h.*,c.handling FROM document_changes h LEFT JOIN ${platformTable('document_completion_handling')} c ON c.history_id=h.id
+       WHERE h.routing_number=? ORDER BY h.change_date DESC,h.id DESC`,
       [routing],
     );
     if (!canAccess(user, row, history)) throw new NotFoundException('Document not found.');
@@ -136,6 +137,7 @@ export class Documents {
         details: item.details,
         changeType: item.change_type,
         changeDate: utc(item.change_date),
+        handling: item.handling,
       })),
       files: files.map((file) => ({
         id: Number(file.id),
@@ -224,7 +226,7 @@ export class Documents {
     comments?: string,
     actingOffice?: string,
   ) {
-    await runner.query(
+    const inserted = await runner.query(
       'INSERT INTO document_changes (routing_number,from_office,initiated_by,doc_type,details,purpose,to_office,doc_link,status,change_type,change_date) VALUES (?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP())',
       [
         row.routing_number,
@@ -239,6 +241,7 @@ export class Documents {
         changeType,
       ],
     );
+    return inserted.insertId as number | string;
   }
   async revision(runner: QueryRunner, row: any, expected: number) {
     await runner.query(
@@ -385,6 +388,7 @@ export class Documents {
       office: string;
       actingOffice: string;
       comments: string;
+      handling?: HandlingMode;
     },
   ) {
     if (!fromOffices(user).includes(input.actingOffice))
@@ -432,7 +436,7 @@ export class Documents {
         [status, routing],
       );
       const after = { ...row, status };
-      await this.history(
+      const historyId = await this.history(
         runner,
         user,
         after,
@@ -440,6 +444,12 @@ export class Documents {
         input.comments || (null as any),
         input.actingOffice,
       );
+      if (input.status === 'Completed') {
+        await runner.query(
+          `INSERT INTO ${platformTable('document_completion_handling')} (history_id,handling) VALUES (?,?)`,
+          [historyId, input.handling ?? 'unknown'],
+        );
+      }
       if (Number(row.is_private) !== 1 && ['Forward to', 'Return to Sender'].includes(input.status))
         await this.deliver(runner, row.routing_number, user, input.office, false);
       await this.audit.append(runner, user.id, 'status_changed', routing, row, {
@@ -447,6 +457,7 @@ export class Documents {
         comments: input.comments,
         actingOffice: input.actingOffice,
         targetOffice: input.office,
+        ...(input.status === 'Completed' && { handling: input.handling ?? 'unknown' }),
       });
     });
     return this.detail(user, routing);

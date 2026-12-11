@@ -22,6 +22,7 @@ import { useSession } from '../identity/session';
 import { PageHeading } from '../components/page-heading';
 import { LoadingStatus, SkeletonFields } from '../components/skeleton';
 import { Steps } from '../components/steps';
+import { AttachmentsPanel, maxUploadBytes } from './attachments';
 const sections = ['Document information', 'Routing', 'Document history', 'Files'] as const;
 export function DocumentDetails() {
   const { routing = '' } = useParams();
@@ -39,7 +40,10 @@ function DocumentDetailsContent({ routing }: { routing: string }) {
     [busy, setBusy] = useState(false),
     [editing, setEditing] = useState(false),
     [deleting, setDeleting] = useState(false),
-    [step, setStep] = useState(0),
+    [step, setStep] = useState(() => {
+      const section = new URLSearchParams(location.search).get('section');
+      return section === 'history' ? 2 : section === 'files' ? 3 : 0;
+    }),
     [dialog, setDialog] = useState<'status' | 'feedback' | null>(null),
     [action, setAction] = useState('Received'),
     [signingUrl, setSigningUrl] = useState('');
@@ -73,7 +77,7 @@ function DocumentDetailsContent({ routing }: { routing: string }) {
   const doc = data?.document;
   const returnTo = location.state?.returnTo;
   const closeTo =
-    typeof returnTo === 'string' && /^\/(?:archive|reports)?(?:\?.*)?$/.test(returnTo)
+    typeof returnTo === 'string' && /^\/(?:archive|reports|my-activity)?(?:\?.*)?$/.test(returnTo)
       ? returnTo
       : doc && ['Completed', 'Archived'].includes(doc.status)
         ? '/archive'
@@ -121,6 +125,7 @@ function DocumentDetailsContent({ routing }: { routing: string }) {
         office: String(form.get('office') || ''),
         actingOffice: String(form.get('actingOffice') || ''),
         comments: String(form.get('comments') || ''),
+        handling: action === 'Completed' ? String(form.get('handling')) : undefined,
       },
       'Status updated.',
     );
@@ -158,6 +163,11 @@ function DocumentDetailsContent({ routing }: { routing: string }) {
   async function upload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    const file = form.get('file');
+    if (!(file instanceof File) || !file.size || file.size > maxUploadBytes) {
+      setError('Select a valid PDF of 15 MB or less.');
+      return;
+    }
     form.set('revision', String(doc!.revision));
     setBusy(true);
     setError('');
@@ -372,6 +382,15 @@ function DocumentDetailsContent({ routing }: { routing: string }) {
                     {item.initiatedBy}
                     {item.fromOffice ? ' · ' + item.fromOffice : ''}
                   </span>
+                  {item.handling && (
+                    <p className="cell-secondary">
+                      {item.handling === 'paperless'
+                        ? 'Paperless'
+                        : item.handling === 'paper_used'
+                          ? 'Paper used'
+                          : 'Paper use unknown'}
+                    </p>
+                  )}
                   {item.details && <p className="preserve-lines">{item.details}</p>}
                 </div>
               </li>
@@ -437,8 +456,9 @@ function DocumentDetailsContent({ routing }: { routing: string }) {
               )}
               <form onSubmit={upload} className="form-stack">
                 <label className="field">
-                  PDF
+                  Main PDF
                   <input type="file" name="file" accept="application/pdf,.pdf" required />
+                  <span className="cell-secondary">15 MB maximum</span>
                 </label>
                 <button className="button button-outline" disabled={busy}>
                   <ArrowUpTrayIcon width={16} height={16} aria-hidden="true" />
@@ -447,6 +467,7 @@ function DocumentDetailsContent({ routing }: { routing: string }) {
               </form>
             </div>
           </section>
+          <AttachmentsPanel routing={routing} active={step === 3} />
           {data.approvals.length > 0 && (
             <section className="panel">
               <div className="panel-heading">
@@ -576,6 +597,17 @@ function DocumentDetailsContent({ routing }: { routing: string }) {
                   {lookups?.offices.map((office) => (
                     <option key={office}>{office}</option>
                   ))}
+                </select>
+              </label>
+            )}
+            {action === 'Completed' && (
+              <label className="field">
+                Paper use
+                <select name="handling" defaultValue="" required>
+                  <option value="">Select paper use</option>
+                  <option value="paperless">Fully digital</option>
+                  <option value="paper_used">Paper was used</option>
+                  <option value="unknown">Not sure</option>
                 </select>
               </label>
             )}

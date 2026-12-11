@@ -13,6 +13,7 @@ import { useSession } from '../identity/session';
 import { PageHeading } from '../components/page-heading';
 import { LoadingStatus, SkeletonFields } from '../components/skeleton';
 import { Steps } from '../components/steps';
+import { AttachmentPicker, maxUploadBytes, uploadAttachments } from './attachments';
 const steps = ['Document details', 'Routing', 'Document'] as const;
 const initial: DocumentInput = {
   fromOffice: '',
@@ -35,6 +36,9 @@ export function SendDocument() {
   const [lookups, setLookups] = useState<Lookups | null>(null),
     [form, setForm] = useState<DocumentInput>(initial),
     [file, setFile] = useState<File | null>(null),
+    [attachments, setAttachments] = useState<File[]>([]),
+    [created, setCreated] = useState(''),
+    [uploadProgress, setUploadProgress] = useState(''),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
     [step, setStep] = useState(0),
@@ -67,36 +71,44 @@ export function SendDocument() {
       goToStep(step + 1);
       return;
     }
+    if (file && (!file.size || file.size > maxUploadBytes)) {
+      setError('Select a valid PDF of 15 MB or less.');
+      return;
+    }
     setError('');
     setBusy(true);
     try {
-      const { routingNumber } = await api<{ routingNumber: string }>('/documents', {
-        method: 'POST',
-        headers: { 'Idempotency-Key': key },
-        body: JSON.stringify({
-          ...form,
-          toOffice: form.isPrivate ? form.privateOffice : form.toOffice,
-        }),
-      });
+      const routingNumber =
+        created ||
+        (
+          await api<{ routingNumber: string }>('/documents', {
+            method: 'POST',
+            headers: { 'Idempotency-Key': key },
+            body: JSON.stringify({
+              ...form,
+              toOffice: form.isPrivate ? form.privateOffice : form.toOffice,
+            }),
+          })
+        ).routingNumber;
+      setCreated(routingNumber);
       if (file) {
+        setUploadProgress('Uploading main PDF…');
         const data = new FormData();
         data.set('file', file);
         data.set('revision', '0');
-        try {
-          await api('/documents/' + routingNumber + '/files', { method: 'POST', body: data });
-        } catch (error) {
-          navigate('/documents/' + routingNumber, {
-            state: { error: 'Document sent. ' + (error as Error).message },
-          });
-          return;
-        }
+        await api('/documents/' + routingNumber + '/files', { method: 'POST', body: data });
+        setFile(null);
       }
+      await uploadAttachments(routingNumber, attachments, setUploadProgress, (_, remaining) =>
+        setAttachments(remaining),
+      );
       navigate('/documents/' + routingNumber, {
         state: { message: 'Document sent successfully.' },
       });
     } catch (error) {
       setError((error as Error).message);
     } finally {
+      setUploadProgress('');
       setBusy(false);
     }
   }
@@ -104,6 +116,7 @@ export function SendDocument() {
     <>
       <PageHeading title="Send Document" />
       {error && <Notice error>{error}</Notice>}
+      {created && <Notice>Document sent. {created}</Notice>}
       {!lookups && !error && (
         <>
           <LoadingStatus>Loading document form…</LoadingStatus>
@@ -129,7 +142,7 @@ export function SendDocument() {
           <Steps
             labels={steps}
             current={step}
-            blocked={(index) => busy || index > step}
+            blocked={(index) => busy || !!created || index > step}
             onSelect={goToStep}
           />
           <section className="panel" hidden={step !== 0}>
@@ -326,23 +339,40 @@ export function SendDocument() {
                 Document link
                 <input
                   type="url"
+                  disabled={!!created}
                   value={form.docLink}
                   maxLength={4000}
                   onChange={(event) => update('docLink', event.target.value)}
                 />
               </label>
-              <label className="field field-wide">
-                PDF
-                <input
-                  type="file"
-                  accept="application/pdf,.pdf"
-                  onChange={(event) => setFile(event.target.files?.[0] || null)}
-                />
-              </label>
+              {(!created || file) && (
+                <label className="field field-wide">
+                  Main PDF
+                  <input
+                    type="file"
+                    accept="application/pdf,.pdf"
+                    onChange={(event) => setFile(event.target.files?.[0] || null)}
+                  />
+                  <span className="cell-secondary">15 MB maximum</span>
+                </label>
+              )}
+              <AttachmentPicker
+                files={attachments}
+                onChange={setAttachments}
+                onError={setError}
+                disabled={busy}
+              />
             </fieldset>
           </section>
           <div className="form-actions step-actions">
-            {step > 0 ? (
+            {created ? (
+              <Link
+                to={'/documents/' + created + '?section=files'}
+                className="button button-outline"
+              >
+                Open document
+              </Link>
+            ) : step > 0 ? (
               <button
                 className="button button-outline"
                 type="button"
@@ -362,7 +392,11 @@ export function SendDocument() {
               ) : (
                 <>
                   <PaperAirplaneIcon width={18} height={18} aria-hidden="true" />
-                  {busy ? 'Sending…' : 'Send Document'}
+                  {busy
+                    ? uploadProgress || 'Sending…'
+                    : created
+                      ? 'Retry uploads'
+                      : 'Send Document'}
                 </>
               )}
             </button>

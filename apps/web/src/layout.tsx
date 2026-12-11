@@ -5,6 +5,7 @@ import {
   PaperAirplaneIcon,
   ArchiveBoxIcon,
   ChartBarSquareIcon,
+  ClipboardDocumentListIcon,
   DocumentChartBarIcon,
   UserGroupIcon,
   ArrowRightOnRectangleIcon,
@@ -18,6 +19,7 @@ const links = [
   ['/', 'Dashboard', Squares2X2Icon],
   ['/send', 'Send Document', PaperAirplaneIcon],
   ['/archive', 'Archive', ArchiveBoxIcon],
+  ['/my-activity', 'My Activity', ClipboardDocumentListIcon],
   ['/metrics', 'Metrics', ChartBarSquareIcon],
   ['/reports', 'Reports', DocumentChartBarIcon],
   ['/users', 'Manage Users', UserGroupIcon],
@@ -85,7 +87,7 @@ export function Layout() {
         </div>
         <nav aria-label="Main navigation">
           {links
-            .filter((_, index) => index < 3 || user?.role === 'superadmin')
+            .filter((_, index) => index < 4 || user?.role === 'superadmin')
             .map(([path, label, Icon]) => (
               <NavLink key={path} to={path} end={path === '/'} onClick={closeNavigation}>
                 <Icon width={22} height={22} aria-hidden="true" />
