@@ -1,0 +1,49 @@
+{
+  "name": "perpi-drs",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "infrastructure"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n api,web \"npm run dev -w @perpi/api\" \"npm run dev -w @perpi/web\"",
+    "local:database": "node tools/local-database.cjs",
+    "build": "npm run build -w @perpi/api && npm run build -w @perpi/web && npm run build -w @perpi/infrastructure",
+    "start": "node apps/api/dist/main.js",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "tsx --test tests/domain.test.ts tests/local-database.test.cjs",
+    "test:integration": "tsx --test --test-concurrency=1 tests/integration.test.ts",
+    "test:e2e": "playwright test",
+    "data:copy": "tsx tools/copy-database.ts",
+    "data:verify": "tsx tools/verify-database.ts",
+    "data:backup": "tsx tools/backup.ts",
+    "data:restore": "tsx tools/restore.ts",
+    "data:preservation": "tsx tools/verify-preservation.ts",
+    "data:recovery-check": "tsx tools/recovery-check.ts",
+    "platform:migrate": "tsx tools/migrate-platform.ts",
+    "demo:accounts": "tsx tools/demo-accounts.ts",
+    "cloud:upload": "tsx tools/cloud-upload.ts",
+    "check": "npm run typecheck && npm test && npm run build",
+    "format": "prettier --write apps packages tools tests infrastructure *.json *.ts *.yaml",
+    "format:check": "prettier --check apps packages tools tests infrastructure *.json *.ts *.yaml"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.11.0",
+    "@playwright/test": "^1.58.0",
+    "@types/node": "^24.10.0",
+    "concurrently": "^9.2.1",
+    "prettier": "^3.10.2",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3"
+  },
+  "overrides": {
+    "aws-cdk-lib": {
+      "minimatch": "^11.0.10"
+    }
+  }
+}

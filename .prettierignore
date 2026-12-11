@@ -1,0 +1,6 @@
+node_modules
+**/dist
+.data
+infrastructure/cdk.out
+package-lock.json
+test-results

@@ -1,0 +1,35 @@
+services:
+  database:
+    image: mariadb:10.11
+    environment:
+      MARIADB_ROOT_PASSWORD: ${DB_ADMIN_PASSWORD:?Set DB_ADMIN_PASSWORD}
+    ports:
+      - '127.0.0.1:33307:3306'
+    volumes:
+      - records:/var/lib/mysql
+    healthcheck:
+      test: ['CMD', 'healthcheck.sh', '--connect', '--innodb_initialized']
+      interval: 10s
+      retries: 10
+  application:
+    build: .
+    profiles: [app]
+    env_file: .env
+    environment:
+      NODE_ENV: development
+      DB_HOST: database
+      DB_PORT: 3306
+      PORT: 3001
+      APP_ORIGIN: http://localhost:3001
+      PRIVATE_STORAGE: /app/.data/files
+      BIND_ADDRESS: 0.0.0.0
+    ports:
+      - '127.0.0.1:3001:3001'
+    volumes:
+      - files:/app/.data/files
+    depends_on:
+      database:
+        condition: service_healthy
+volumes:
+  records:
+  files:

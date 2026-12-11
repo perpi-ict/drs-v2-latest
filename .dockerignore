@@ -1,0 +1,11 @@
+node_modules
+**/node_modules
+**/dist
+.env*
+.data
+**/.data
+.git
+test-results
+playwright-report
+infrastructure/cdk.out
+tests
