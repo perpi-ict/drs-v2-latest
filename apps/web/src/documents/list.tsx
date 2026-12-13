@@ -304,10 +304,18 @@ export function DocumentListPage({ archive = false }: { archive?: boolean }) {
                     <td>
                       <Link
                         className="button button-quiet"
-                        to={'/documents/' + encodeURIComponent(document.routingNumber)}
+                        to={
+                          '/documents/' +
+                          encodeURIComponent(document.routingNumber) +
+                          (!document.needsResponse && document.hasReplies ? '?section=history' : '')
+                        }
                         state={{ returnTo }}
                       >
-                        View
+                        {document.needsResponse
+                          ? 'Respond'
+                          : document.hasReplies
+                            ? 'View replies'
+                            : 'View'}
                         <ArrowRightIcon width={16} height={16} aria-hidden="true" />
                       </Link>
                     </td>

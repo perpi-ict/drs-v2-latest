@@ -11,6 +11,7 @@
     "node": ">=24"
   },
   "scripts": {
+    "predev": "node tools/local-database.cjs --ensure",
     "dev": "concurrently -k -n api,web \"npm run dev -w @perpi/api\" \"npm run dev -w @perpi/web\"",
     "local:database": "node tools/local-database.cjs",
     "build": "npm run build -w @perpi/api && npm run build -w @perpi/web && npm run build -w @perpi/infrastructure",

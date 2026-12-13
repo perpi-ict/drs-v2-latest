@@ -3,11 +3,13 @@ export function Steps({
   current,
   onSelect,
   blocked,
+  numbered = true,
 }: {
   labels: readonly string[];
   current: number;
   onSelect: (index: number) => void;
   blocked?: (index: number) => boolean;
+  numbered?: boolean;
 }) {
   return (
     <nav className="document-steps" aria-label="Document sections">
@@ -17,10 +19,10 @@ export function Steps({
             <button
               type="button"
               disabled={blocked?.(index)}
-              aria-current={index === current ? 'step' : undefined}
+              aria-current={index === current ? (numbered ? 'step' : 'true') : undefined}
               onClick={() => onSelect(index)}
             >
-              <span className="step-number">{index + 1}</span>
+              {numbered && <span className="step-number">{index + 1}</span>}
               {label}
             </button>
           </li>

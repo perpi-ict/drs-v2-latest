@@ -144,6 +144,7 @@ export function AttachmentsPanel({ routing, active }: { routing: string; active:
         <h2>Attachments</h2>
         {attachments && <span className="count">{attachments.length}</span>}
       </div>
+      <p className="file-section-intro">Supporting files, including copies added with replies.</p>
       {error && <Notice error>{error}</Notice>}
       <div className="file-list" aria-busy={!attachments && !error}>
         {!attachments && !error && (

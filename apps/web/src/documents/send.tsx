@@ -216,6 +216,7 @@ export function SendDocument() {
               <label className="check-option field-wide privacy-toggle">
                 <input
                   type="checkbox"
+                  aria-describedby="private-routing-help"
                   checked={form.isPrivate}
                   onChange={(event) => {
                     update('isPrivate', event.target.checked);
@@ -224,6 +225,10 @@ export function SendDocument() {
                 />
                 <span>Private routing</span>
               </label>
+              <p id="private-routing-help" className="field-wide cell-secondary">
+                Limit access to the selected person or office, you, and DRS administrators and
+                document controllers.
+              </p>
               {form.isPrivate ? (
                 <>
                   <label className="field">
@@ -281,6 +286,7 @@ export function SendDocument() {
                     To office
                     <select
                       aria-label="To office"
+                      aria-describedby="office-routing-help"
                       required
                       value={form.toOffice}
                       onChange={(event) => update('toOffice', event.target.value)}
@@ -290,6 +296,10 @@ export function SendDocument() {
                         <option key={office}>{office}</option>
                       ))}
                     </select>
+                    <span id="office-routing-help" className="cell-secondary">
+                      Active DRS users in this office see the document on their dashboard. ATTN adds
+                      named recipients. Delivery stays in DRS.
+                    </span>
                   </label>
                   <MultiSelect
                     label="CC"
@@ -353,9 +363,15 @@ export function SendDocument() {
                     accept="application/pdf,.pdf"
                     onChange={(event) => setFile(event.target.files?.[0] || null)}
                   />
-                  <span className="cell-secondary">15 MB maximum</span>
+                  <span className="cell-secondary">
+                    The primary document for review, version tracking, and DRS signing. PDF up to 15
+                    MB.
+                  </span>
                 </label>
               )}
+              <p className="field-wide cell-secondary">
+                Use attachments for supporting files such as reference PDFs, scans, or images.
+              </p>
               <AttachmentPicker
                 files={attachments}
                 onChange={setAttachments}

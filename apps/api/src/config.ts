@@ -11,6 +11,8 @@ export const config = {
   production: process.env.NODE_ENV === 'production',
   port: Number(process.env.PORT || 3001),
   origin: process.env.APP_ORIGIN || 'http://localhost:5173',
+  developmentLanOrigin:
+    process.env.NODE_ENV === 'production' ? undefined : process.env.DEV_LAN_ORIGIN || undefined,
   database: {
     host: process.env.DB_HOST || '127.0.0.1',
     port: Number(process.env.DB_PORT || 3306),
@@ -36,7 +38,16 @@ export const config = {
 };
 export function assertConfiguration() {
   if (config.sessionSecret.length < 32)
-    throw new Error('SESSION_SECRET must contain at least 32 random characters.');
+    throw new Error('Set SESSION_SECRET in .env to at least 32 random characters.');
+  if (config.developmentLanOrigin) {
+    const lan = URL.parse(config.developmentLanOrigin);
+    if (
+      !lan ||
+      lan.origin !== config.developmentLanOrigin ||
+      !['http:', 'https:'].includes(lan.protocol)
+    )
+      throw new Error('DEV_LAN_ORIGIN must be a URL origin without a trailing slash or path.');
+  }
   const sourceHost = process.env.SOURCE_DB_HOST || '127.0.0.1';
   const hostKey = (host: string) =>
     ['localhost', '127.0.0.1', '::1'].includes(host) ? 'localhost' : host.toLowerCase();

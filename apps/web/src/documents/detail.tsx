@@ -7,7 +7,6 @@ import {
   PencilSquareIcon,
   TrashIcon,
   ArrowTopRightOnSquareIcon,
-  ClockIcon,
   ClipboardDocumentCheckIcon,
   CheckBadgeIcon,
   ArrowUpTrayIcon,
@@ -23,6 +22,7 @@ import { PageHeading } from '../components/page-heading';
 import { LoadingStatus, SkeletonFields } from '../components/skeleton';
 import { Steps } from '../components/steps';
 import { AttachmentsPanel, maxUploadBytes } from './attachments';
+import { DocumentHistory } from './history';
 const sections = ['Document information', 'Routing', 'Document history', 'Files'] as const;
 export function DocumentDetails() {
   const { routing = '' } = useParams();
@@ -44,7 +44,7 @@ function DocumentDetailsContent({ routing }: { routing: string }) {
       const section = new URLSearchParams(location.search).get('section');
       return section === 'history' ? 2 : section === 'files' ? 3 : 0;
     }),
-    [dialog, setDialog] = useState<'status' | 'feedback' | null>(null),
+    [dialog, setDialog] = useState<'status' | 'reply' | null>(null),
     [action, setAction] = useState('Received'),
     [signingUrl, setSigningUrl] = useState('');
   useEffect(() => {
@@ -75,6 +75,7 @@ function DocumentDetailsContent({ routing }: { routing: string }) {
     };
   }, [routing]);
   const doc = data?.document;
+  const documentPath = '/documents/' + encodeURIComponent(routing);
   const returnTo = location.state?.returnTo;
   const closeTo =
     typeof returnTo === 'string' && /^\/(?:archive|reports|my-activity)?(?:\?.*)?$/.test(returnTo)
@@ -86,8 +87,9 @@ function DocumentDetailsContent({ routing }: { routing: string }) {
     setStep(index);
     requestAnimationFrame(() => document.getElementById('document-section-' + index)?.focus());
   }
-  function openDialog(value: 'status' | 'feedback') {
+  function openDialog(value: 'status' | 'reply') {
     setError('');
+    if (value === 'status') setAction('Received');
     setDialog(value);
   }
   function closeDialog() {
@@ -100,11 +102,11 @@ function DocumentDetailsContent({ routing }: { routing: string }) {
     setMessage('');
     setBusy(true);
     try {
-      await api('/documents/' + encodeURIComponent(routing) + path, {
+      await api(documentPath + path, {
         method,
-        body: JSON.stringify(body),
+        body: body instanceof FormData ? body : JSON.stringify(body),
       });
-      setData(await api<DocumentDetail>('/documents/' + encodeURIComponent(routing)));
+      setData(await api<DocumentDetail>(documentPath));
       setMessage(success);
       return true;
     } catch (error) {
@@ -131,14 +133,24 @@ function DocumentDetailsContent({ routing }: { routing: string }) {
     );
     if (ok) setDialog(null);
   }
-  async function addFeedback(event: FormEvent<HTMLFormElement>) {
+  async function reply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const comments = String(new FormData(event.currentTarget).get('comments') || '').trim();
-    if (!comments) {
-      setError('Enter feedback before saving.');
+    const form = new FormData(event.currentTarget);
+    const comments = String(form.get('comments') || '').trim();
+    const file = form.get('file');
+    const hasFile = file instanceof File && Boolean(file.name);
+    if (!comments && !hasFile) {
+      setError('Write a message or attach a file.');
       return;
     }
-    if (await mutation('/feedback', { revision: doc!.revision, comments }, 'Feedback saved.')) {
+    if (hasFile && (!file.size || file.size > maxUploadBytes)) {
+      setError('Select a PDF, PNG, or JPG of 15 MB or less.');
+      return;
+    }
+    if (!hasFile) form.delete('file');
+    form.set('comments', comments);
+    form.set('revision', String(doc!.revision));
+    if (await mutation('/replies', form, 'Reply posted to Document history.')) {
       setDialog(null);
       selectStep(2);
     }
@@ -146,8 +158,7 @@ function DocumentDetailsContent({ routing }: { routing: string }) {
   async function edit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    setEditing(false);
-    await mutation(
+    const saved = await mutation(
       '',
       {
         revision: doc!.revision,
@@ -159,30 +170,19 @@ function DocumentDetailsContent({ routing }: { routing: string }) {
       'Document updated.',
       'PATCH',
     );
+    if (saved) setEditing(false);
   }
   async function upload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    const element = event.currentTarget;
+    const form = new FormData(element);
     const file = form.get('file');
     if (!(file instanceof File) || !file.size || file.size > maxUploadBytes) {
       setError('Select a valid PDF of 15 MB or less.');
       return;
     }
     form.set('revision', String(doc!.revision));
-    setBusy(true);
-    setError('');
-    try {
-      await api('/documents/' + encodeURIComponent(routing) + '/files', {
-        method: 'POST',
-        body: form,
-      });
-      setData(await api<DocumentDetail>('/documents/' + encodeURIComponent(routing)));
-      setMessage('PDF uploaded.');
-    } catch (error) {
-      setError((error as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    if (await mutation('/files', form, 'Main PDF uploaded.')) element.reset();
   }
   async function remove() {
     setDeleting(false);
@@ -221,19 +221,29 @@ function DocumentDetailsContent({ routing }: { routing: string }) {
         )}
       </>
     );
+  const latestFile = data.files[0];
+  const responseHint =
+    doc.tags === 'For Signature'
+      ? 'Open the document first. After signing, reply with the signed copy or confirm that you signed it in DRS.'
+      : doc.tags === 'For Review'
+        ? 'Review the document, then reply with your comments or an annotated copy.'
+        : 'Review the document, then reply to acknowledge receipt or share what happens next.';
   return (
     <>
       <PageHeading title="Document Details" subtitle={routing}>
         <div className="heading-actions">
-          <Link
-            className="button button-outline"
-            to={'/documents/' + encodeURIComponent(routing) + '/print'}
-            target="_blank"
-          >
+          <Link className="button button-outline" to={documentPath + '/print'} target="_blank">
             <PrinterIcon width={17} height={17} aria-hidden="true" />
             Print slip
           </Link>
-          <button className="button button-outline" onClick={() => setEditing(true)}>
+          <button
+            className="button button-outline"
+            disabled={busy}
+            onClick={() => {
+              setError('');
+              setEditing(true);
+            }}
+          >
             <PencilSquareIcon width={17} height={17} aria-hidden="true" />
             Edit
           </button>
@@ -243,33 +253,46 @@ function DocumentDetailsContent({ routing }: { routing: string }) {
               Delete
             </button>
           )}
+          <Link to={closeTo} className="button button-outline">
+            <XMarkIcon width={17} height={17} aria-hidden="true" /> Close
+          </Link>
         </div>
       </PageHeading>
-      <div className="document-quick-actions" role="group" aria-label="Document actions">
-        <Link to={closeTo} className="button button-outline">
-          <XMarkIcon width={17} height={17} aria-hidden="true" /> Close
-        </Link>
-        <button
-          className="button button-outline"
-          type="button"
-          disabled={busy}
-          onClick={() => openDialog('feedback')}
-        >
-          <ChatBubbleLeftIcon width={17} height={17} aria-hidden="true" /> Add feedback
-        </button>
-        <button
-          className="button button-primary"
-          type="button"
-          disabled={busy}
-          onClick={() => openDialog('status')}
-        >
-          <ClipboardDocumentCheckIcon width={17} height={17} aria-hidden="true" /> Update status
-        </button>
-      </div>
-      {error && !dialog && <Notice error>{error}</Notice>}
+      <section className="document-quick-actions" aria-label="Document actions">
+        {data.needsResponse && (
+          <div className="document-next-step">
+            <h2>Next step</h2>
+            <p>{responseHint}</p>
+          </div>
+        )}
+        <div className="document-action-buttons">
+          {data.needsResponse && (
+            <button className="button button-outline" type="button" onClick={() => selectStep(3)}>
+              <DocumentTextIcon width={17} height={17} aria-hidden="true" /> Open files
+            </button>
+          )}
+          <button
+            className={'button ' + (data.needsResponse ? 'button-primary' : 'button-outline')}
+            type="button"
+            disabled={busy}
+            onClick={() => openDialog('reply')}
+          >
+            <ChatBubbleLeftIcon width={17} height={17} aria-hidden="true" /> Reply
+          </button>
+          <button
+            className="button button-outline"
+            type="button"
+            disabled={busy}
+            onClick={() => openDialog('status')}
+          >
+            <ClipboardDocumentCheckIcon width={17} height={17} aria-hidden="true" /> Update status
+          </button>
+        </div>
+      </section>
+      {error && !dialog && !editing && <Notice error>{error}</Notice>}
       {message && <Notice>{message}</Notice>}
       <div className="document-review">
-        <Steps labels={sections} current={step} onSelect={selectStep} />
+        <Steps labels={sections} current={step} onSelect={selectStep} numbered={false} />
         <section className="panel" hidden={step !== 0}>
           <div className="panel-heading">
             <DocumentTextIcon width={18} height={18} aria-hidden="true" />
@@ -361,42 +384,13 @@ function DocumentDetailsContent({ routing }: { routing: string }) {
             )}
           </dl>
         </section>
-        <section className="panel" hidden={step !== 2}>
-          <div className="panel-heading">
-            <ClockIcon width={18} height={18} aria-hidden="true" />
-            <h2 id="document-section-2" tabIndex={-1}>
-              Document history
-            </h2>
-            <span className="count">{data.history.length}</span>
-          </div>
-          <ol className="timeline">
-            {data.history.map((item) => (
-              <li key={item.id}>
-                <span className="timeline-mark" aria-hidden="true" />
-                <div>
-                  <div className="timeline-top">
-                    <strong>{item.changeType === 'Feedback' ? 'Feedback' : item.status}</strong>
-                    <time dateTime={item.changeDate}>{dateTime(item.changeDate)}</time>
-                  </div>
-                  <span className="history-person">
-                    {item.initiatedBy}
-                    {item.fromOffice ? ' · ' + item.fromOffice : ''}
-                  </span>
-                  {item.handling && (
-                    <p className="cell-secondary">
-                      {item.handling === 'paperless'
-                        ? 'Paperless'
-                        : item.handling === 'paper_used'
-                          ? 'Paper used'
-                          : 'Paper use unknown'}
-                    </p>
-                  )}
-                  {item.details && <p className="preserve-lines">{item.details}</p>}
-                </div>
-              </li>
-            ))}
-          </ol>
-        </section>
+        <DocumentHistory
+          entries={data.history}
+          documentPath={documentPath}
+          hidden={step !== 2}
+          isPrivate={doc.isPrivate}
+          specificPerson={doc.specificPerson}
+        />
         <div hidden={step !== 3}>
           <section className="panel">
             <div className="panel-heading">
@@ -417,26 +411,30 @@ function DocumentDetailsContent({ routing }: { routing: string }) {
                       rel="noopener noreferrer"
                     >
                       <ArrowTopRightOnSquareIcon width={16} height={16} aria-hidden="true" />
-                      View document
+                      Open document link
                     </a>
                   </dd>
                 </div>
               </dl>
             )}
+            <div className="file-section-intro">
+              <h3>Main PDF</h3>
+              <p>The primary document and its saved versions.</p>
+            </div>
             <div className="file-list">
-              {data.files.map((file) => (
+              {!latestFile && <p className="cell-secondary">No main PDF has been uploaded.</p>}
+              {data.files.map((file, index) => (
                 <div className="file-item" key={file.id}>
                   <DocumentTextIcon width={22} height={22} aria-hidden="true" />
                   <div>
-                    <a
-                      href={
-                        '/api/v1/documents/' + encodeURIComponent(routing) + '/files/' + file.id
-                      }
-                    >
+                    <a href={'/api/v1' + documentPath + '/files/' + file.id}>
                       {file.originalFilename}
                     </a>
                     <span className="cell-secondary">
                       Version {file.versionNo} · {Math.ceil(file.byteSize / 1024)} KB
+                      {file.id === latestFile?.id ? ' · Current' : ''}
+                      {index === data.files.length - 1 ? ' · Original' : ''}
+                      {file.kind === 'documenso_signed' ? ' · Signed via Documenso' : ''}
                       {file.isFrozen ? ' · Frozen' : ''}
                     </span>
                   </div>
@@ -444,27 +442,49 @@ function DocumentDetailsContent({ routing }: { routing: string }) {
               ))}
             </div>
             <div className="file-controls">
-              {data.files.length > 0 && !data.files[0].isFrozen && (
-                <button
-                  className="button button-outline"
-                  disabled={busy}
-                  onClick={() => mutation('/freeze', { revision: doc.revision }, 'PDF frozen.')}
-                >
-                  <LockClosedIcon width={16} height={16} aria-hidden="true" />
-                  Freeze PDF
-                </button>
+              {latestFile && !latestFile.isFrozen && (
+                <div className="freeze-help">
+                  <p>
+                    Freeze the current version to use it for DRS signing or completion approval.
+                  </p>
+                  <button
+                    className="button button-outline"
+                    disabled={busy}
+                    onClick={() =>
+                      mutation(
+                        '/freeze',
+                        { revision: doc.revision },
+                        'PDF frozen for signing and approval.',
+                      )
+                    }
+                  >
+                    <LockClosedIcon width={16} height={16} aria-hidden="true" />
+                    Freeze PDF
+                  </button>
+                </div>
               )}
-              <form onSubmit={upload} className="form-stack">
-                <label className="field">
-                  Main PDF
-                  <input type="file" name="file" accept="application/pdf,.pdf" required />
-                  <span className="cell-secondary">15 MB maximum</span>
-                </label>
-                <button className="button button-outline" disabled={busy}>
-                  <ArrowUpTrayIcon width={16} height={16} aria-hidden="true" />
-                  Upload PDF
-                </button>
-              </form>
+              <details className="main-pdf-upload">
+                <summary>
+                  {latestFile ? 'Upload a new main PDF version' : 'Upload a main PDF'}
+                </summary>
+                <form onSubmit={upload} className="form-stack">
+                  {latestFile && (
+                    <p className="cell-secondary">
+                      A new version becomes current and supersedes previous approvals. Use Reply to
+                      send a signed copy while keeping the current main PDF.
+                    </p>
+                  )}
+                  <label className="field">
+                    PDF file
+                    <input type="file" name="file" accept="application/pdf,.pdf" required />
+                    <span className="cell-secondary">15 MB maximum</span>
+                  </label>
+                  <button className="button button-outline" disabled={busy}>
+                    <ArrowUpTrayIcon width={16} height={16} aria-hidden="true" />
+                    {latestFile ? 'Upload new version' : 'Upload PDF'}
+                  </button>
+                </form>
+              </details>
             </div>
           </section>
           <AttachmentsPanel routing={routing} active={step === 3} />
@@ -494,7 +514,7 @@ function DocumentDetailsContent({ routing }: { routing: string }) {
               <div className="form-stack">
                 <button
                   className="button button-outline"
-                  disabled={busy || !data.files[0]?.isFrozen}
+                  disabled={busy || !latestFile?.isFrozen}
                   onClick={async () => {
                     setError('');
                     try {
@@ -530,26 +550,6 @@ function DocumentDetailsContent({ routing }: { routing: string }) {
             </section>
           )}
         </div>
-      </div>
-      <div className="form-actions step-actions document-review">
-        {step > 0 && (
-          <button
-            type="button"
-            className="button button-outline"
-            onClick={() => selectStep(step - 1)}
-          >
-            Back
-          </button>
-        )}
-        {step < sections.length - 1 && (
-          <button
-            type="button"
-            className="button button-primary"
-            onClick={() => selectStep(step + 1)}
-          >
-            Next
-          </button>
-        )}
       </div>
       {dialog === 'status' && (
         <Modal title="Update status" onClose={closeDialog}>
@@ -601,45 +601,82 @@ function DocumentDetailsContent({ routing }: { routing: string }) {
               </label>
             )}
             {action === 'Completed' && (
-              <label className="field">
-                Paper use
-                <select name="handling" defaultValue="" required>
-                  <option value="">Select paper use</option>
-                  <option value="paperless">Fully digital</option>
-                  <option value="paper_used">Paper was used</option>
-                  <option value="unknown">Not sure</option>
-                </select>
-              </label>
+              <>
+                {latestFile && !latestFile.isFrozen && (
+                  <button
+                    type="button"
+                    className="button button-outline"
+                    disabled={busy}
+                    onClick={() => {
+                      closeDialog();
+                      selectStep(3);
+                    }}
+                  >
+                    Go to Files to freeze the main PDF
+                  </button>
+                )}
+                <label className="field">
+                  Paper use
+                  <select name="handling" defaultValue="" required>
+                    <option value="">Select paper use</option>
+                    <option value="paperless">Fully digital</option>
+                    <option value="paper_used">Paper was used</option>
+                    <option value="unknown">Not sure</option>
+                  </select>
+                </label>
+              </>
             )}
             <label className="field">
               Comments
               <textarea aria-label="Comments" name="comments" rows={3} maxLength={16000} />
             </label>
-            <button className="button button-primary" disabled={busy}>
+            <button
+              className="button button-primary"
+              disabled={busy || (action === 'Completed' && latestFile && !latestFile.isFrozen)}
+            >
               <CheckIcon width={17} height={17} aria-hidden="true" />
               Update status
             </button>
           </form>
         </Modal>
       )}
-      {dialog === 'feedback' && (
-        <Modal title="Add feedback" onClose={closeDialog}>
+      {dialog === 'reply' && (
+        <Modal title="Reply to document" onClose={closeDialog}>
           {error && <Notice error>{error}</Notice>}
-          <form onSubmit={addFeedback} className="form-stack" aria-busy={busy}>
+          <form onSubmit={reply} className="form-stack" aria-busy={busy}>
+            <p className="cell-secondary">
+              Your reply appears in Document history for the sender and others with access.
+            </p>
             <label className="field">
-              Feedback
-              <textarea name="comments" rows={4} required maxLength={16000} autoFocus />
+              Message
+              <textarea name="comments" rows={4} maxLength={16000} autoFocus />
+            </label>
+            <label className="field">
+              Attach a signed copy or other file (optional)
+              <input type="file" name="file" accept=".pdf,.png,.jpg,.jpeg" />
+              <span className="cell-secondary">
+                PDF, PNG or JPG up to 15 MB. The file is saved with your reply.
+              </span>
             </label>
             <button className="button button-primary" disabled={busy}>
               <CheckIcon width={17} height={17} aria-hidden="true" />
-              Save feedback
+              {busy ? 'Sending…' : 'Send reply'}
             </button>
           </form>
         </Modal>
       )}
       {editing && (
-        <Modal title="Edit Document" onClose={() => setEditing(false)}>
-          <form onSubmit={edit} className="form-stack">
+        <Modal
+          title="Edit Document"
+          onClose={() => {
+            if (!busy) {
+              setError('');
+              setEditing(false);
+            }
+          }}
+        >
+          {error && <Notice error>{error}</Notice>}
+          <form onSubmit={edit} className="form-stack" aria-busy={busy}>
             <label className="field">
               Document type
               <select aria-label="Document type" name="docType" defaultValue={doc.docType}>
@@ -681,7 +718,11 @@ function DocumentDetailsContent({ routing }: { routing: string }) {
               <button
                 type="button"
                 className="button button-outline"
-                onClick={() => setEditing(false)}
+                disabled={busy}
+                onClick={() => {
+                  setError('');
+                  setEditing(false);
+                }}
               >
                 Cancel
               </button>

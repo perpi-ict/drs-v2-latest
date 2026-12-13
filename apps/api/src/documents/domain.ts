@@ -104,6 +104,24 @@ export function isDeliveryRecipient(
     (Boolean(delivery.include_attention) && stringArray(row.attn_users).includes(user.fullName))
   );
 }
+export function hasResponded(
+  user: Pick<User, 'fullName'>,
+  history: { change_type: string | null; initiated_by: string | null; status: string | null }[],
+  isPrivate: boolean,
+): boolean {
+  for (const entry of history) {
+    if (entry.change_type === 'Feedback' && entry.initiated_by === user.fullName) return true;
+    const status = parseStatus(entry.status).status;
+    if (
+      entry.change_type === 'Send' ||
+      (!isPrivate &&
+        entry.change_type === 'Status' &&
+        ['Forward to', 'Return to Sender'].includes(status))
+    )
+      return false;
+  }
+  return false;
+}
 export function canAccess(user: User, row: any, history: any[]): boolean {
   if (user.status !== 'active') return false;
   if (isGlobal(user)) return true;

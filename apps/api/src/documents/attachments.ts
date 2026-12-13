@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { extname } from 'node:path';
+import type { QueryRunner } from 'typeorm';
 import type { Attachment, User } from '@perpi/contracts';
 import { Audit } from '../audit/audit';
 import { platformTable } from '../database/database';
@@ -44,6 +45,21 @@ async function fileType(filename: string, buffer: Buffer) {
   throw new BadRequestException('Select a valid PDF, PNG, or JPG file.');
 }
 
+async function prepareAttachment(file: Express.Multer.File) {
+  if (!file?.buffer.length) throw new BadRequestException('Select a file.');
+  if (file.buffer.length > MAX_UPLOAD_BYTES)
+    throw new PayloadTooLargeException('A file cannot exceed 15 MB.');
+  const filename = Array.from(file.originalname.replace(/[\x00-\x1f\x7f\\/]/g, '_'))
+    .slice(-180)
+    .join('');
+  return {
+    filename,
+    buffer: file.buffer,
+    mime: await fileType(filename, file.buffer),
+    digest: sha256(file.buffer),
+  };
+}
+
 @Injectable()
 export class Attachments {
   constructor(
@@ -63,47 +79,67 @@ export class Attachments {
 
   async upload(user: User, routing: string, file: Express.Multer.File) {
     await this.documents.row(user, routing);
-    if (!file?.buffer.length) throw new BadRequestException('Select a file.');
-    if (file.buffer.length > MAX_UPLOAD_BYTES)
-      throw new PayloadTooLargeException('A file cannot exceed 15 MB.');
-    const filename = Array.from(file.originalname.replace(/[\x00-\x1f\x7f\\/]/g, '_'))
-      .slice(-180)
-      .join('');
-    const mime = await fileType(filename, file.buffer);
-    const digest = sha256(file.buffer);
+    const value = await prepareAttachment(file);
     return this.documents.db.transaction(async (runner) => {
       const { row } = await this.documents.row(user, routing, runner);
-      const canonicalRouting = row.routing_number;
-      const [existing] = await runner.query(
-        `SELECT id,filename,byte_size,created_at FROM ${table()} WHERE routing_number=? AND sha256=? AND filename=?`,
-        [canonicalRouting, digest, filename],
-      );
-      if (existing) return attachment(existing);
-      const [{ total }] = await runner.query(
-        `SELECT COUNT(*) total FROM ${table()} WHERE routing_number=?`,
-        [canonicalRouting],
-      );
-      if (Number(total) >= maxAttachments)
-        throw new ConflictException('This document already has 50 attachments.');
-      const id = randomUUID();
-      const key = `attachments/${id.slice(0, 2)}/${id}`;
-      await this.storage.put(key, file.buffer, mime);
-      await runner.query(
-        `INSERT INTO ${table()} (id,routing_number,storage_key,filename,mime,byte_size,sha256,uploaded_by,created_at)
-         VALUES (?,?,?,?,?,?,?,?,UTC_TIMESTAMP())`,
-        [id, canonicalRouting, key, filename, mime, file.buffer.length, digest, user.id],
-      );
-      await this.audit.append(runner, user.id, 'attachment_uploaded', canonicalRouting, null, {
-        id,
-        byteSize: file.buffer.length,
-        sha256: digest,
-      });
-      const [created] = await runner.query(
-        `SELECT id,filename,byte_size,created_at FROM ${table()} WHERE id=?`,
-        [id],
-      );
-      return attachment(created);
+      return this.save(runner, user, row.routing_number, value);
     });
+  }
+
+  async reply(
+    user: User,
+    routing: string,
+    input: { revision: number; comments: string },
+    file?: Express.Multer.File,
+  ) {
+    if (!input.comments && !file)
+      throw new BadRequestException('Write a message or attach a file.');
+    await this.documents.row(user, routing);
+    const value = file ? await prepareAttachment(file) : undefined;
+    return this.documents.db.transaction(async (runner) => {
+      const { row } = await this.documents.row(user, routing, runner);
+      await this.documents.revision(runner, row, input.revision);
+      const saved = value ? await this.save(runner, user, row.routing_number, value) : undefined;
+      await this.documents.recordFeedback(runner, user, row, input.comments, saved?.id);
+      return { ok: true };
+    });
+  }
+
+  private async save(
+    runner: QueryRunner,
+    user: User,
+    routing: string,
+    { filename, buffer, mime, digest }: Awaited<ReturnType<typeof prepareAttachment>>,
+  ) {
+    const [existing] = await runner.query(
+      `SELECT id,filename,byte_size,created_at FROM ${table()} WHERE routing_number=? AND sha256=? AND filename=?`,
+      [routing, digest, filename],
+    );
+    if (existing) return attachment(existing);
+    const [{ total }] = await runner.query(
+      `SELECT COUNT(*) total FROM ${table()} WHERE routing_number=?`,
+      [routing],
+    );
+    if (Number(total) >= maxAttachments)
+      throw new ConflictException('This document already has 50 attachments.');
+    const id = randomUUID();
+    const key = `attachments/${id.slice(0, 2)}/${id}`;
+    await this.storage.put(key, buffer, mime);
+    await runner.query(
+      `INSERT INTO ${table()} (id,routing_number,storage_key,filename,mime,byte_size,sha256,uploaded_by,created_at)
+         VALUES (?,?,?,?,?,?,?,?,UTC_TIMESTAMP())`,
+      [id, routing, key, filename, mime, buffer.length, digest, user.id],
+    );
+    await this.audit.append(runner, user.id, 'attachment_uploaded', routing, null, {
+      id,
+      byteSize: buffer.length,
+      sha256: digest,
+    });
+    const [created] = await runner.query(
+      `SELECT id,filename,byte_size,created_at FROM ${table()} WHERE id=?`,
+      [id],
+    );
+    return attachment(created);
   }
 
   async download(user: User, routing: string, id: string) {

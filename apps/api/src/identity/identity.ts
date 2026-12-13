@@ -100,7 +100,12 @@ export class Identity {
     if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
       const supplied = req.get('X-CSRF-Token') || '';
       if (
-        !isTrustedOrigin(req.get('origin'), config.origin, config.production) ||
+        !isTrustedOrigin(
+          req.get('origin'),
+          config.origin,
+          config.production,
+          config.developmentLanOrigin,
+        ) ||
         !constantEqual(supplied, row.csrf_token)
       )
         throw new ForbiddenException('The form expired. Reload and try again.');

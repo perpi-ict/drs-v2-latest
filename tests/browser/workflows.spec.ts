@@ -46,6 +46,16 @@ test('login, navigation and real document workflow remain usable without extra i
   await expect(page.getByRole('status')).toContainText('Status updated.');
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   const dialog = page.getByRole('dialog');
+  const desktopViewport = page.viewportSize()!;
+  for (const viewport of [desktopViewport, { width: 320, height: 480 }]) {
+    await page.setViewportSize(viewport);
+    const bounds = (await dialog.boundingBox())!;
+    expect(bounds.x).toBeGreaterThanOrEqual(14);
+    expect(bounds.y).toBeGreaterThanOrEqual(14);
+    expect(bounds.x + bounds.width / 2).toBeCloseTo(viewport.width / 2, 0);
+    expect(bounds.y + bounds.height).toBeLessThanOrEqual(viewport.height - 14);
+  }
+  await page.setViewportSize(desktopViewport);
   await dialog.getByLabel('Purpose', { exact: true }).fill('Updated showcase purpose');
   await dialog.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByRole('status')).toContainText('Document updated.');

@@ -4,20 +4,17 @@ A separate React/TypeScript and NestJS application using the existing DRS schema
 
 ## Run locally
 
-From `rebuild/`, install dependencies with `npm ci`. The local `.env` and verified copy have already been prepared on this machine.
-
-Keep these processes running in separate terminals:
+From the repository root, install dependencies with `npm ci` and use the root `.env` for the API and development web server.
 
 ```powershell
-npm run local:database
 npm run dev
 ```
 
-Open **http://localhost:5173**. Existing copied credentials work. Separate showcase accounts are recorded in `.data/demo-accounts.json`; never commit or publish that file.
+Open **http://localhost:5173**. To test from another device on the same network, set `DEV_LAN_ORIGIN` in `.env` to this computer's LAN URL, for example `http://192.168.1.20:5173`. Restart the dev command and open that exact URL on the other device. The localhost URLs continue to work. Development routing slips use the LAN URL for their QR codes when it is set.
 
-If the database is already running, `local:database` verifies its data directory, reports that it is running, and exits normally. Keep the existing database process running; the launcher does not start a second instance or change database files.
+For an existing XAMPP-based practice database, set `LOCAL_DATABASE_DIR` to its prepared MariaDB data directory and `DB_PORT=33307`. The dev command starts that database if needed and verifies its data directory before launching the API. The database stays running when the web and API stop. Leave `LOCAL_DATABASE_DIR` empty if you manage the database separately.
 
-The Windows database launcher uses XAMPP's MariaDB binary but an independent data directory and port **33307**. It does not repair, reconfigure, or replace the original database server. For a MariaDB 10.11 development environment, use `docker compose up -d database` instead of the Windows launcher after preparing the `.env` admin password. Do not run both on the same port. Docker data lives in its own persistent volume and must be populated with `data:copy` before use.
+Use `npm run local:database` to start the default Windows practice database manually. For a MariaDB 10.11 development environment, use `docker compose up -d database`. Use one database launcher on port 33307. Follow the fresh-copy steps below for unpopulated environments. Existing copied credentials work, and separately generated showcase credentials are stored in the practice copy's ignored `.data/demo-accounts.json`.
 
 ## Prepare a fresh copy
 

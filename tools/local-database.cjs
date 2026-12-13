@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const net = require('node:net');
 const { spawn, spawnSync } = require('node:child_process');
+const { setTimeout: wait } = require('node:timers/promises');
 const crypto = require('node:crypto');
 const dotenv = require('dotenv');
 const mysql = require('mysql2/promise');
@@ -103,9 +104,16 @@ function claimStartup(lockPath) {
 async function main(options = {}) {
   const root = options.root || path.resolve(__dirname, '..');
   const envPath = path.join(root, '.env');
+  if (options.ensure && !fs.existsSync(envPath)) return;
   let envText = fs.readFileSync(envPath, 'utf8');
   const values = dotenv.parse(envText);
-  const directory = path.join(root, '.data', 'mysql');
+  if (options.ensure && !values.LOCAL_DATABASE_DIR) return;
+  const directory = path.resolve(root, values.LOCAL_DATABASE_DIR || '.data/mysql');
+  const systemSchema = path.join(directory, 'mysql');
+  if (values.LOCAL_DATABASE_DIR && !fs.existsSync(systemSchema))
+    throw new Error('LOCAL_DATABASE_DIR must point to an existing MariaDB data directory.');
+  if (options.ensure && Number(values.DB_PORT) !== port)
+    throw new Error('Set DB_PORT=33307 to start the prepared local database with npm run dev.');
   const log = options.log || console.log;
   const probe = options.isPortOpen || isPortOpen;
   const verify = options.verifyInstance || verifyInstance;
@@ -120,8 +128,8 @@ async function main(options = {}) {
     log('The isolated database is already running on 127.0.0.1:33307.');
     return;
   }
-  fs.mkdirSync(path.join(root, '.data'), { recursive: true });
-  const lockPath = path.join(root, '.data', 'local-database.lock');
+  fs.mkdirSync(path.dirname(directory), { recursive: true });
+  const lockPath = path.join(path.dirname(directory), 'local-database.lock');
   claimStartup(lockPath);
   const release = () => {
     try {
@@ -148,7 +156,9 @@ async function main(options = {}) {
     };
     set('DB_PORT', String(port));
     const binary = process.env.MARIADB_BIN || 'C:\\xampp\\mysql\\bin';
-    if (!fs.existsSync(path.join(directory, 'mysql'))) {
+    if (!fs.existsSync(systemSchema)) {
+      if (values.LOCAL_DATABASE_DIR)
+        throw new Error('LOCAL_DATABASE_DIR must point to an existing MariaDB data directory.');
       const password = crypto.randomBytes(24).toString('hex');
       set('DB_ADMIN_PASSWORD', password);
       fs.mkdirSync(directory, { recursive: true });
@@ -165,21 +175,29 @@ async function main(options = {}) {
     if (envText !== fs.readFileSync(envPath, 'utf8'))
       fs.writeFileSync(envPath, envText, { mode: 0o600 });
     log('Starting the isolated database on 127.0.0.1:33307. Source server unchanged.');
-    const child = spawn(
-      path.join(binary, 'mysqld.exe'),
-      [
-        '--no-defaults',
-        '--basedir=' + path.resolve(binary, '..'),
-        '--datadir=' + directory,
-        '--port=' + port,
-        '--bind-address=127.0.0.1',
-        '--max-connections=40',
-        '--innodb-buffer-pool-size=128M',
-        '--skip-name-resolve',
-        '--console',
-      ],
-      { stdio: 'inherit', windowsHide: true },
-    );
+    const args = [
+      '--no-defaults',
+      '--basedir=' + path.resolve(binary, '..'),
+      '--datadir=' + directory,
+      '--port=' + port,
+      '--bind-address=127.0.0.1',
+      '--max-connections=40',
+      '--innodb-buffer-pool-size=128M',
+      '--skip-name-resolve',
+      '--console',
+    ];
+    const executable = path.join(binary, 'mysqld.exe');
+    if (options.ensure) {
+      await startInBackground(executable, args, root, async () => {
+        if (!(await probe('127.0.0.1', port))) return false;
+        await verify(values, directory);
+        return true;
+      });
+      release();
+      log('The isolated database is ready on 127.0.0.1:33307.');
+      return;
+    }
+    const child = spawn(executable, args, { stdio: 'inherit', windowsHide: true });
     child.once('error', (error) => {
       console.error(error.message);
       process.exitCode = 1;
@@ -195,9 +213,46 @@ async function main(options = {}) {
   }
 }
 
+async function startInBackground(executable, args, root, isReady) {
+  const logPath = path.join(root, '.data', 'local-database.log');
+  fs.mkdirSync(path.dirname(logPath), { recursive: true });
+  const log = fs.openSync(logPath, 'a', 0o600);
+  let child;
+  try {
+    child = spawn(executable, args, {
+      detached: true,
+      stdio: ['ignore', log, log],
+      windowsHide: true,
+    });
+  } finally {
+    fs.closeSync(log);
+  }
+  let startupError;
+  child.once('error', (error) => {
+    startupError = error;
+  });
+  try {
+    const deadline = Date.now() + 30_000;
+    while (
+      !startupError &&
+      child.exitCode === null &&
+      child.signalCode === null &&
+      Date.now() < deadline
+    ) {
+      if (await isReady()) return;
+      await wait(250);
+    }
+    throw new Error('The isolated database did not start. See ' + logPath + ' for details.', {
+      cause: startupError,
+    });
+  } finally {
+    child.unref();
+  }
+}
+
 module.exports = { main, isPortOpen, verifyInstance, claimStartup };
 if (require.main === module)
-  main().catch((error) => {
+  main({ ensure: process.argv.includes('--ensure') }).catch((error) => {
     console.error(error.message);
     process.exitCode = 1;
   });

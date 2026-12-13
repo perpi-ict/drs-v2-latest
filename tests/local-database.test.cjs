@@ -87,6 +87,40 @@ test('remote configuration is left unchanged', async (t) => {
   assert.equal(fs.readFileSync(path.join(root, '.env'), 'utf8'), text);
 });
 
+test('automatic startup skips a checkout without a configured local data directory', async (t) => {
+  const root = workspace(t);
+  await main({
+    root,
+    ensure: true,
+    isPortOpen: async () => assert.fail('automatic startup should leave the database alone'),
+  });
+  assert.equal(fs.existsSync(path.join(root, '.data')), false);
+});
+
+test('automatic startup verifies the configured prepared database', async (t) => {
+  const root = workspace(t, 'DB_HOST=127.0.0.1\nDB_PORT=33307\nLOCAL_DATABASE_DIR=prepared\n');
+  const directory = path.join(root, 'prepared');
+  fs.mkdirSync(path.join(directory, 'mysql'), { recursive: true });
+  let verified = false;
+  await main({
+    root,
+    ensure: true,
+    isPortOpen: async () => true,
+    verifyInstance: async (_values, actual) => {
+      assert.equal(actual, directory);
+      verified = true;
+    },
+    log: () => {},
+  });
+  assert.equal(verified, true);
+});
+
+test('automatic startup refuses to initialize an unprepared configured directory', async (t) => {
+  const root = workspace(t, 'DB_HOST=127.0.0.1\nDB_PORT=33307\nLOCAL_DATABASE_DIR=missing\n');
+  await assert.rejects(() => main({ root, ensure: true }), /existing MariaDB data directory/);
+  assert.equal(fs.existsSync(path.join(root, 'missing')), false);
+});
+
 test('a second launcher cannot claim a live startup lock', (t) => {
   const root = workspace(t),
     lock = path.join(root, 'startup.lock');

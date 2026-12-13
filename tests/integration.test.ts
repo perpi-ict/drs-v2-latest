@@ -216,6 +216,55 @@ test('concurrent edits commit exactly one revision and one new history row', asy
   assert.equal(detail.document.revision, 1);
   assert.equal(detail.history.length, 2);
 });
+test('reading leaves Respond available and a signed reply preserves the main PDF', async () => {
+  const routing = await create(sender, {
+    isPrivate: true,
+    recipientType: 'person',
+    privateOffice: oed,
+    specificPerson: 'IT Day OED',
+    tags: 'For Signature',
+  });
+  const path = '/documents/' + routing;
+  const original = await PDFDocument.create();
+  original.addPage();
+  const originalBytes = Buffer.from(await original.save());
+  const upload = new FormData();
+  upload.set('revision', '0');
+  upload.set('file', new Blob([originalBytes], { type: 'application/pdf' }), 'original.pdf');
+  await sender.json(path + '/files', 'POST', upload);
+
+  const before = await recipient.json(path);
+  assert.equal(before.needsResponse, true);
+  await recipient.json(path + '/read', 'POST', { delivery: before.unreadDelivery });
+  const list = await recipient.json('/documents?search=' + routing);
+  assert.equal(list.items[0].unread, false);
+  assert.equal(list.items[0].needsResponse, true);
+
+  const signed = await PDFDocument.load(originalBytes);
+  signed.getPage(0).drawText('Signed for testing');
+  const signedBytes = Buffer.from(await signed.save());
+  const reply = new FormData();
+  reply.set('revision', String(before.document.revision));
+  reply.set('comments', 'Signed copy attached.');
+  reply.set('file', new Blob([signedBytes], { type: 'application/pdf' }), 'signed.pdf');
+  await recipient.json(path + '/replies', 'POST', reply);
+  assert.equal((await recipient.json(path)).needsResponse, false);
+  assert.equal(
+    (await recipient.json('/documents?search=' + routing)).items[0].needsResponse,
+    false,
+  );
+
+  const detail = await sender.json(path);
+  assert.equal(detail.document.status, 'Pending');
+  assert.equal(detail.history[0].details, 'Signed copy attached.');
+  assert.equal(detail.history[0].changeType, 'Feedback');
+  assert.deepEqual(detail.files, before.files);
+  const attachmentPath = path + '/attachments/' + detail.history[0].replyAttachmentId;
+  const download = await sender.call(attachmentPath);
+  assert.equal(download.status, 200);
+  assert.deepEqual(Buffer.from(await download.arrayBuffer()), signedBytes);
+  assert.equal((await colleague.call(attachmentPath)).status, 404);
+});
 test('file validation, versioning, freeze, completion approval, tamper detection and superseding work', async () => {
   const routing = await create(),
     pdf = await PDFDocument.create();

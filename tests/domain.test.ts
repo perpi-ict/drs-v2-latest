@@ -65,6 +65,16 @@ test('local origin aliases reject foreign sites, ports, schemes and malformed or
     assert.equal(isTrustedOrigin(origin, 'http://localhost:5173', false), false, origin);
   }
 });
+test('development can accept one configured LAN origin alongside the loopback URLs', () => {
+  const local = 'http://localhost:5173';
+  const lan = 'http://192.168.1.20:5173';
+  assert.equal(isTrustedOrigin(lan, local, false, lan), true);
+  assert.equal(isTrustedOrigin(lan, local, false), false);
+  assert.equal(isTrustedOrigin('http://127.0.0.1:5173', local, false, lan), true);
+  assert.equal(isTrustedOrigin('http://192.168.1.21:5173', local, false, lan), false);
+  assert.equal(isTrustedOrigin('http://192.168.1.20:5174', local, false, lan), false);
+  assert.equal(isTrustedOrigin(lan, 'https://drs.example.gov', true, lan), false);
+});
 test('historical status projections preserve truncated office suffixes and routing targets', () => {
   assert.deepEqual(parseStatus('Completed - Technical Advisory and Extension Divis'), {
     status: 'Completed',

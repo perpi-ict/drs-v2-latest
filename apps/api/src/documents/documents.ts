@@ -15,6 +15,7 @@ import {
   canAccess,
   documentTypes,
   fromOffices,
+  hasResponded,
   isDeliveryRecipient,
   mapDocument,
   officeCodes,
@@ -87,12 +88,28 @@ export class Documents {
     const page = Math.max(1, Number(query.page) || 1),
       pageSize = 15;
     const pageRows = rows.slice((page - 1) * pageSize, page * pageSize);
-    const unread = await this.unreadDeliveries(user, pageRows);
+    const [deliveries, history] = await Promise.all([
+      this.deliveries(user, pageRows),
+      pageRows.length
+        ? this.db.query(
+            `SELECT routing_number,change_type,initiated_by,status FROM document_changes
+             WHERE routing_number IN (${pageRows.map(() => '?').join(',')})
+             ORDER BY change_date DESC,id DESC`,
+            pageRows.map((row) => row.routing_number),
+          )
+        : [],
+    ]);
     return {
-      items: pageRows.map((row) => ({
-        ...mapDocument(row),
-        unread: unread.has(row.routing_number),
-      })),
+      items: pageRows.map((row) => {
+        const entries = history.filter((item) => item.routing_number === row.routing_number);
+        const delivery = deliveries.get(row.routing_number);
+        return {
+          ...mapDocument(row),
+          unread: Boolean(delivery?.unread),
+          needsResponse: this.needsResponse(user, row, entries, Boolean(delivery)),
+          hasReplies: entries.some((entry) => entry.change_type === 'Feedback'),
+        };
+      }),
       total: rows.length,
       page,
       pageSize,
@@ -107,7 +124,7 @@ export class Documents {
       [routing],
     );
     if (!row || row.deleted_at) throw new NotFoundException('Document not found.');
-    const history = await execute(
+    const history: any[] = await execute(
       `SELECT h.*,c.handling FROM document_changes h LEFT JOIN ${platformTable('document_completion_handling')} c ON c.history_id=h.id
        WHERE h.routing_number=? ORDER BY h.change_date DESC,h.id DESC`,
       [routing],
@@ -117,7 +134,7 @@ export class Documents {
   }
   async detail(user: User, routing: string) {
     const { row, history } = await this.row(user, routing);
-    const unread = await this.unreadDeliveries(user, [row]);
+    const delivery = (await this.deliveries(user, [row])).get(row.routing_number);
     const files = await this.db.query(
       'SELECT id,version_no,original_filename,byte_size,sha256,is_frozen,kind,created_at FROM document_file_versions WHERE routing_number=? ORDER BY version_no DESC',
       [routing],
@@ -128,17 +145,32 @@ export class Documents {
     );
     return {
       document: mapDocument(row),
-      unreadDelivery: unread.get(row.routing_number),
-      history: history.map((item: any) => ({
-        id: item.id,
-        fromOffice: item.from_office,
-        initiatedBy: item.initiated_by,
-        status: parseStatus(item.status).label,
-        details: item.details,
-        changeType: item.change_type,
-        changeDate: utc(item.change_date),
-        handling: item.handling,
-      })),
+      unreadDelivery: delivery?.unread ? delivery.number : undefined,
+      needsResponse: this.needsResponse(user, row, history, Boolean(delivery)),
+      history: history.map((item) => {
+        const status = parseStatus(item.status);
+        const attachmentPrefix = this.attachmentPath(row.routing_number);
+        const attachmentId = item.doc_link?.startsWith(attachmentPrefix)
+          ? item.doc_link.slice(attachmentPrefix.length)
+          : '';
+        return {
+          id: item.id,
+          fromOffice: item.from_office,
+          initiatedBy: item.initiated_by,
+          status: status.label,
+          statusType: status.status,
+          targetOffice: status.office,
+          toOffice: item.to_office,
+          details: item.details,
+          changeType: item.change_type,
+          changeDate: utc(item.change_date),
+          handling: item.handling,
+          replyAttachmentId:
+            item.change_type === 'Feedback' && /^[a-f0-9-]{36}$/.test(attachmentId)
+              ? attachmentId
+              : undefined,
+        };
+      }),
       files: files.map((file) => ({
         id: Number(file.id),
         versionNo: file.version_no,
@@ -170,32 +202,41 @@ export class Documents {
       fromOffices: fromOffices(user),
     };
   }
-  private async unreadDeliveries(user: User, rows: any[], runner?: QueryRunner) {
-    const unread = new Map<string, number>();
-    if (!rows.length) return unread;
+  private needsResponse(user: User, row: any, history: any[], isRecipient: boolean) {
+    return (
+      isRecipient &&
+      row.tags !== 'FYI' &&
+      !hasResponded(user, history, Number(row.is_private) === 1)
+    );
+  }
+  private async deliveries(user: User, rows: any[], runner?: QueryRunner) {
+    const received = new Map<string, { number: number; unread: boolean }>();
+    if (!rows.length) return received;
     const execute = (sql: string, values: any[]) =>
       runner ? runner.query(sql, values) : this.db.query(sql, values);
     const documents = new Map(rows.map((row) => [row.routing_number, row]));
     const deliveries = await execute(
-      `SELECT d.* FROM ${platformTable('document_deliveries')} d
+      `SELECT d.*,r.delivery_no AS read_no FROM ${platformTable('document_deliveries')} d
        LEFT JOIN ${platformTable('document_reads')} r
          ON r.user_id=? AND r.routing_number=d.routing_number
-       WHERE d.routing_number IN (${rows.map(() => '?').join(',')})
-         AND (r.delivery_no IS NULL OR r.delivery_no < d.delivery_no)`,
+       WHERE d.routing_number IN (${rows.map(() => '?').join(',')})`,
       [user.id, ...documents.keys()],
     );
     for (const delivery of deliveries) {
       const document = documents.get(delivery.routing_number);
       if (document && isDeliveryRecipient(user, document, delivery))
-        unread.set(delivery.routing_number, Number(delivery.delivery_no));
+        received.set(delivery.routing_number, {
+          number: Number(delivery.delivery_no),
+          unread: Number(delivery.read_no) < Number(delivery.delivery_no),
+        });
     }
-    return unread;
+    return received;
   }
   async markRead(user: User, routing: string, delivery: number) {
     await this.db.transaction(async (runner) => {
       const { row } = await this.row(user, routing, runner);
-      const unread = await this.unreadDeliveries(user, [row], runner);
-      if (unread.get(row.routing_number) !== delivery) return;
+      const current = (await this.deliveries(user, [row], runner)).get(row.routing_number);
+      if (!current?.unread || current.number !== delivery) return;
       await runner.query(
         `INSERT INTO ${platformTable('document_reads')} (user_id,routing_number,delivery_no)
          VALUES (?,?,?) ON DUPLICATE KEY UPDATE delivery_no=GREATEST(delivery_no,VALUES(delivery_no))`,
@@ -225,6 +266,7 @@ export class Documents {
     changeType: string,
     comments?: string,
     actingOffice?: string,
+    docLink = row.doc_link,
   ) {
     const inserted = await runner.query(
       'INSERT INTO document_changes (routing_number,from_office,initiated_by,doc_type,details,purpose,to_office,doc_link,status,change_type,change_date) VALUES (?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP())',
@@ -236,7 +278,7 @@ export class Documents {
         comments === undefined ? row.details : comments,
         row.purpose,
         row.to_office,
-        row.doc_link,
+        docLink,
         row.status,
         changeType,
       ],
@@ -466,12 +508,26 @@ export class Documents {
     await this.db.transaction(async (runner) => {
       const { row } = await this.row(user, routing, runner);
       await this.revision(runner, row, input.revision);
-      await this.history(runner, user, row, 'Feedback', input.comments, user.office);
-      await this.audit.append(runner, user.id, 'document_feedback', routing, null, {
-        comments: input.comments,
-      });
+      await this.recordFeedback(runner, user, row, input.comments);
     });
     return { ok: true };
+  }
+  private attachmentPath(routing: string) {
+    return '/api/v1/documents/' + encodeURIComponent(routing) + '/attachments/';
+  }
+  async recordFeedback(
+    runner: QueryRunner,
+    user: User,
+    row: any,
+    comments: string,
+    attachmentId?: string,
+  ) {
+    const link = attachmentId ? this.attachmentPath(row.routing_number) + attachmentId : undefined;
+    await this.history(runner, user, row, 'Feedback', comments, user.office, link);
+    await this.audit.append(runner, user.id, 'document_feedback', row.routing_number, null, {
+      comments,
+      ...(attachmentId && { attachmentId }),
+    });
   }
   async remove(user: User, routing: string, revision: number) {
     if (user.role !== 'superadmin') throw new ForbiddenException('Access denied.');

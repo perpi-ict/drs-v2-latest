@@ -762,6 +762,20 @@ td .button {
   margin-top: 9px;
   color: #43503b;
 }
+.history-intro,
+.file-section-intro {
+  padding: 14px 20px 4px;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.history-attachment {
+  margin-top: 10px;
+}
+.file-section-intro h3 {
+  color: #202622;
+  font-size: 0.95rem;
+  font-weight: 700;
+}
 .file-list {
   padding: 0 20px;
 }
@@ -785,6 +799,24 @@ td .button {
 .file-controls .form-stack {
   padding: 18px 0 0;
 }
+.freeze-help {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 14px;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.main-pdf-upload {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+.main-pdf-upload summary {
+  cursor: pointer;
+  color: var(--green);
+  font-weight: 600;
+}
 .approval-list {
   list-style: none;
   padding: 0 22px;
@@ -803,9 +835,13 @@ td .button {
 }
 dialog {
   border: 1px solid var(--border);
-  max-width: min(680px, calc(100vw - 28px));
-  width: 680px;
-  max-height: 90vh;
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(680px, calc(100% - 28px));
+  height: fit-content;
+  max-height: calc(100dvh - 28px);
+  overflow: auto;
   padding: 0;
   color: #202622;
   background: white;
@@ -1086,6 +1122,13 @@ dialog > .form-actions {
   }
 }
 @media (max-width: 760px) {
+  dialog > .form-stack,
+  dialog > .modal-heading {
+    padding-inline: 16px;
+  }
+  dialog > .notice {
+    margin-inline: 16px;
+  }
   .sidebar {
     transform: translateX(-100%);
     transition: transform 0.2s;

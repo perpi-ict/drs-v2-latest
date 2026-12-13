@@ -4,10 +4,12 @@ export function isTrustedOrigin(
   origin: string | undefined,
   expectedOrigin: string,
   production: boolean,
+  developmentLanOrigin?: string,
 ): boolean {
   if (!origin) return false;
   if (origin === expectedOrigin) return true;
   if (production) return false;
+  if (origin === developmentLanOrigin) return true;
   try {
     const supplied = new URL(origin);
     const expected = new URL(expectedOrigin);

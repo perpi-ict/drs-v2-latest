@@ -48,6 +48,12 @@ import { parseStatus } from './documents/domain';
 import { platformTable } from './database/database';
 const revisionSchema = z.object({ revision: z.number().int().nonnegative() }).strict();
 const readSchema = z.object({ delivery: z.number().int().positive() }).strict();
+const replySchema = z
+  .object({
+    revision: z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().nonnegative()),
+    comments: z.string().trim().max(16000).default(''),
+  })
+  .strict();
 @ApiTags('Identity')
 @Controller('api/v1/auth')
 export class IdentityController {
@@ -68,7 +74,14 @@ export class IdentityController {
     @Req() req: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
-    if (!isTrustedOrigin(req.get('origin'), config.origin, config.production))
+    if (
+      !isTrustedOrigin(
+        req.get('origin'),
+        config.origin,
+        config.production,
+        config.developmentLanOrigin,
+      )
+    )
       throw new ForbiddenException('Invalid request origin.');
     const value = validate(
       z
@@ -150,6 +163,19 @@ export class DocumentsController {
   feedback(@Req() req: AuthRequest, @Param('routing') routing: string, @Body() body: unknown) {
     return this.documents.feedback(req.user, routing, validate(feedbackInput, body));
   }
+  @Post('documents/:routing/replies')
+  @UseInterceptors(
+    UploadCapacity,
+    FileInterceptor('file', { limits: { ...fileLimits, fields: 2, parts: 4 } }),
+  )
+  reply(
+    @Req() req: AuthRequest,
+    @Param('routing') routing: string,
+    @Body() body: unknown,
+    @UploadedFile() file?: Express.Multer.File,
+  ) {
+    return this.attachments.reply(req.user, routing, validate(replySchema, body), file);
+  }
   @Post('documents/:routing/read')
   read(@Req() req: AuthRequest, @Param('routing') routing: string, @Body() body: unknown) {
     return this.documents.markRead(req.user, routing, validate(readSchema, body).delivery);
@@ -168,7 +194,7 @@ export class DocumentsController {
   ) {
     await this.documents.row(req.user, routing);
     const png = await QRCode.toBuffer(
-      `${config.origin}/verify?routing_number=${encodeURIComponent(routing)}`,
+      `${config.developmentLanOrigin || config.origin}/verify?routing_number=${encodeURIComponent(routing)}`,
       { width: 240, margin: 1 },
     );
     response.type('png').send(png);

@@ -98,10 +98,14 @@ export interface HistoryEntry {
   fromOffice: string | null;
   initiatedBy: string | null;
   status: string;
+  statusType: string;
+  targetOffice: string | null;
+  toOffice: string | null;
   details: string | null;
   changeType: string | null;
   changeDate: string;
   handling?: HandlingMode | null;
+  replyAttachmentId?: string;
 }
 export interface FileVersion {
   id: number;
@@ -124,13 +128,14 @@ export interface Approval {
 export interface DocumentDetail {
   document: DocumentRecord;
   unreadDelivery?: number;
+  needsResponse: boolean;
   history: HistoryEntry[];
   files: FileVersion[];
   approvals: Approval[];
   signingAvailable: boolean;
 }
 export interface DocumentList {
-  items: (DocumentRecord & { unread?: boolean })[];
+  items: (DocumentRecord & { unread?: boolean; needsResponse?: boolean; hasReplies?: boolean })[];
   total: number;
   page: number;
   pageSize: number;
